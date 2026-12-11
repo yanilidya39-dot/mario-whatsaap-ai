@@ -25,10 +25,7 @@ export default async function handler(req, res) {
       }
     }
 
-    const sender = String(
-      body.sender || body.pengirim || ""
-    ).trim();
-
+    const sender = String(body.sender || body.pengirim || "").trim();
     const message = String(
       body.message || body.pesan || body.text || ""
     ).trim();
@@ -37,26 +34,15 @@ export default async function handler(req, res) {
       body.isgroup === true ||
       String(body.isgroup).toLowerCase() === "true";
 
-    console.log("INCOMING:", {
-      sender,
-      message,
-      isGroup
-    });
-
     if (!sender || !message || isGroup) {
-      return res.status(200).json({ ok: true });
+      return res.status(200).json({ ok: true, skipped: true });
     }
 
     const groqKey = process.env.GROQ_API_KEY || process.env.GROQ;
-    const fonnteToken =
-      process.env.FONNTE_TOKEN || process.env.FONNTE;
+    const fonnteToken = process.env.FONNTE_TOKEN || process.env.FONNTE;
 
     if (!groqKey || !fonnteToken) {
-      console.error("API KEY MISSING");
-      return res.status(500).json({
-        ok: false,
-        error: "API key missing"
-      });
+      throw new Error("API key belum dikonfigurasi");
     }
 
     const ai = await fetch(
@@ -72,13 +58,9 @@ export default async function handler(req, res) {
           messages: [
             {
               role: "system",
-              content:
-                "Kau ialah Mario, pembantu AI WhatsApp yang mesra. Cakap Melayu Sabah santai. Jawab semua jenis soalan dengan jelas, berguna dan ringkas. Jangan wajibkan pengguna menaip BOS. Jangan hadkan jawapan kepada JITA PLANTATION sahaja."
+              content: "Kau ialah Mario, asisten AI WhatsApp yang mesra. Cakap Melayu Sabah santai. Jawab apa sahaja soalan dengan ringkas, jelas dan membantu. Tidak perlu pengguna menaip BOS."
             },
-            {
-              role: "user",
-              content: message
-            }
+            { role: "user", content: message }
           ],
           temperature: 0.7,
           max_tokens: 700
@@ -87,8 +69,6 @@ export default async function handler(req, res) {
     );
 
     const data = await ai.json();
-
-    console.log("GROQ STATUS:", ai.status);
 
     if (!ai.ok) {
       console.error("GROQ ERROR:", data);
@@ -99,35 +79,29 @@ export default async function handler(req, res) {
       data.choices?.[0]?.message?.content ||
       "Maaf, Mario belum dapat menjawab. Cuba sekali lagi.";
 
-    const sent = await fetch(
-      "https://api.fonnte.com/send",
-      {
-        method: "POST",
-        headers: {
-          Authorization: fonnteToken,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          target: sender,
-          message: answer
-        })
-      }
-    );
+    const sent = await fetch("https://api.fonnte.com/send", {
+      method: "POST",
+      headers: {
+        Authorization: fonnteToken,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        target: sender,
+        message: answer
+      })
+    });
 
-    const sendResult = await sent.text();
-
+    const result = await sent.text();
     console.log("FONNTE STATUS:", sent.status);
-    console.log("FONNTE RESULT:", sendResult);
+    console.log("FONNTE RESULT:", result);
 
     if (!sent.ok) {
       throw new Error("Fonnte gagal menghantar mesej");
     }
 
     return res.status(200).json({ ok: true });
-
   } catch (error) {
     console.error("WEBHOOK ERROR:", error);
-
     return res.status(500).json({
       ok: false,
       error: error.message
